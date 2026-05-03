@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Metronomic TMZ Document Generator</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <section class="hero">
+        <div class="hero-band">Neuro-Oncology Form Builder</div>
+        <h1>Metronomic TMZ Generator</h1>
+        <div class="note">
+          Required inputs: name, address, diagnosis, age, sex, weight, height,
+          and cycle start date. Diagnosis is used as PWI in the protocol.
+        </div>
+      </section>
+
+      <div class="layout">
+        <section class="panel">
+          <form id="tmzForm">
+            <div class="grid">
+              <label>
+                Name
+                <input name="patientName" autocomplete="name" required />
+              </label>
+
+              <div class="grid two">
+                <label>
+                  Case Number
+                  <input name="caseNumber" />
+                </label>
+
+                <label>
+                  Contact Number
+                  <input name="contactNumber" />
+                </label>
+              </div>
+
+              <label>
+                Address
+                <input name="address" required />
+              </label>
+
+              <label>
+                Diagnosis / PWI
+                <input name="diagnosis" required placeholder="Glioblastoma, IDH-wildtype, CNS WHO grade 4" />
+              </label>
+            </div>
+
+            <div class="grid three">
+              <label>
+                Age
+                <input name="age" type="number" min="0" step="1" required value="45" />
+              </label>
+
+              <label>
+                Sex
+                <select name="sex" required>
+                  <option value="M">Male</option>
+                  <option value="F">Female</option>
+                </select>
+              </label>
+
+              <label>
+                Cycle Start Date
+                <input name="startDate" type="date" required />
+              </label>
+            </div>
+
+            <div class="grid two">
+              <label>
+                Date Referred
+                <input name="dateReferred" type="date" required />
+              </label>
+
+              <label>
+                Letter Date
+                <input name="letterDate" type="date" required />
+              </label>
+            </div>
+
+            <div class="grid two">
+              <label>
+                Latest Dose Adjustment Cycle
+                <select name="adjustmentCycle">
+                  <option value="">None</option>
+                  <option value="1">Cycle 1</option>
+                  <option value="2">Cycle 2</option>
+                  <option value="3">Cycle 3</option>
+                  <option value="4">Cycle 4</option>
+                  <option value="5">Cycle 5</option>
+                  <option value="6">Cycle 6</option>
+                  <option value="7">Cycle 7</option>
+                  <option value="8">Cycle 8</option>
+                  <option value="9">Cycle 9</option>
+                  <option value="10">Cycle 10</option>
+                  <option value="11">Cycle 11</option>
+                  <option value="12">Cycle 12</option>
+                </select>
+              </label>
+
+              <label>
+                Latest Dose Adjustment Date Started
+                <input name="adjustmentDate" type="date" />
+              </label>
+            </div>
+
+            <div class="stack">
+              <label>Weight</label>
+              <div class="unit-toggle" id="weight-toggle">
+                <button type="button" data-unit="kg" class="active">kg</button>
+                <button type="button" data-unit="lbs">lbs</button>
+              </div>
+              <div class="grid two">
+                <label id="weight-kg-wrap">
+                  Weight in kg
+                  <input id="weight-kg" name="weight" type="number" min="0" step="0.1" value="50" required />
+                </label>
+                <label id="weight-lbs-wrap" class="hidden">
+                  Weight in lbs
+                  <input id="weight-lbs" type="number" min="0" step="0.1" />
+                </label>
+              </div>
+            </div>
+
+            <div class="stack">
+              <label>Height</label>
+              <div class="unit-toggle" id="height-toggle">
+                <button type="button" data-unit="cm" class="active">cm</button>
+                <button type="button" data-unit="ftin">ft/in</button>
+              </div>
+              <div id="height-cm-wrap" class="grid two">
+                <label>
+                  Height in cm
+                  <input id="height-cm" name="height" type="number" min="0" step="0.1" value="160" required />
+                </label>
+              </div>
+              <div id="height-ftin-wrap" class="grid two hidden">
+                <label>
+                  Feet
+                  <input id="height-ft" type="number" min="0" step="1" />
+                </label>
+                <label>
+                  Inches
+                  <input id="height-in" type="number" min="0" step="0.1" />
+                </label>
+              </div>
+            </div>
+
+            <details>
+              <summary>Pricing Defaults</summary>
+              <div class="grid two pricing-grid">
+                <label>
+                  100 mg pack price (PHP)
+                  <input name="price100" type="number" min="0" step="0.01" value="27500" />
+                </label>
+                <label>
+                  100 mg pack size
+                  <input id="pack-100" type="number" min="1" step="1" value="5" />
+                </label>
+                <label>
+                  20 mg pack price (PHP)
+                  <input name="price20" type="number" min="0" step="0.01" value="5500" />
+                </label>
+                <label>
+                  20 mg pack size
+                  <input id="pack-20" type="number" min="1" step="1" value="5" />
+                </label>
+              </div>
+            </details>
+
+            <div class="actions">
+              <button class="primary" type="submit">Download ZIP</button>
+            </div>
+
+            <div class="status" id="status" role="status"></div>
+            <div class="note">
+              The app exports from bundled Word templates, so the table
+              structure, merged cells, and signatures stay in Word format.
+            </div>
+          </form>
+        </section>
+
+        <aside class="panel summary-card">
+          <div>
+            <h2>Live Summary</h2>
+            <div class="summary">Computed from the current form values.</div>
+          </div>
+
+          <div class="summary-grid">
+            <div class="metric">
+              BSA
+              <strong id="metric-bsa">1.49 m2</strong>
+            </div>
+            <div class="metric">
+              Treatment Dose
+              <strong id="previewDose">140 mg</strong>
+            </div>
+            <div class="metric">
+              Regimen
+              <strong>7 on / 7 off</strong>
+            </div>
+            <div class="metric">
+              Total Price
+              <strong id="costTotal">Php 1,309,000.00</strong>
+            </div>
+            <div class="metric">
+              Latest Adjustment
+              <strong id="metric-adjustment">None</strong>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Dose Basis</th>
+                  <th>Days</th>
+                  <th>100 mg Caps</th>
+                  <th>20 mg Caps</th>
+                </tr>
+              </thead>
+              <tbody id="dose-table">
+                <tr>
+                  <td>100 mg/m2</td>
+                  <td id="daysTotal">168</td>
+                  <td id="caps100Total">168</td>
+                  <td id="caps20Total">336</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Cycle</th>
+                  <th>TMZ Intake Dates</th>
+                </tr>
+              </thead>
+              <tbody id="schedule-table"></tbody>
+            </table>
+          </div>
+
+          <div class="metric">
+            Capsules Per Treatment Day
+            <strong id="previewCaps">1 x 100 mg + 2 x 20 mg</strong>
+          </div>
+
+          <div class="note">
+            TMZ is calculated at 100 mg/m2 using Du Bois BSA, rounded to a dose
+            compatible with 100 mg and 20 mg capsules. Each 28-day cycle has TMZ
+            intake on Day 1-7 and Day 15-21.
+          </div>
+        </aside>
+      </div>
+    </div>
+
+    <input name="bsa" type="hidden" value="1.49" />
+    <script src="vendor/jszip.min.js"></script>
+    <script src="template-data.js"></script>
+    <script src="app-endorsement-schedule-black.js"></script>
+  </body>
+</html>
