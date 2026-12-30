@@ -292,3 +292,11 @@ th {
     border-radius: 20px;
   }
 }
+
+.protocol-presets { margin: 0; padding: 14px; border: 1px solid var(--line); border-radius: 16px; }
+.protocol-presets legend { padding: 0 6px; font-weight: 700; }
+.preset-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.preset-buttons button { padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: #fffefa; color: var(--ink); cursor: pointer; }
+.preset-buttons button.active { background: var(--accent-2); border-color: #805a00; box-shadow: inset 0 0 0 1px #805a00; font-weight: 700; }
+.regimen-controls label { align-content: start; }
+.regimen-controls input, .regimen-controls select { min-width: 0; padding: 12px 8px; }

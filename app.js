@@ -12,6 +12,18 @@ const filenames = {
   letters: "DSWD, PCSO, LSTB, JL Letters_generated.docx",
 };
 
+const regimens = {
+  "7on7off": { label: "7 days on / 7 days off", days: "Day 1-7 and Day 15-21", windows: [[0, 7], [14, 7]] },
+  "21on7off": { label: "21 days on / 7 days off", days: "Day 1-21", windows: [[0, 21]] },
+  daily: { label: "Daily", days: "Day 1-28", windows: [[0, 28]] },
+};
+const presets = {
+  ucsf: { doseBasis: 150, timing: "7on7off", cycles: 12 },
+  rtog: { doseBasis: 100, timing: "21on7off", cycles: 12 },
+  rescue: { doseBasis: 50, timing: "daily", cycles: 12 },
+};
+let selectedProtocol = null;
+
 const form = document.querySelector("#tmzForm");
 const statusEl = document.querySelector("#status");
 const unitState = {
@@ -60,7 +72,7 @@ function formatRange(startIso, days) {
 }
 
 function formatIntakeWindow(startIso, days) {
-  return `Take TMZ for 7 days: ${formatRange(startIso, days)}`;
+  return `Take TMZ for ${days} days: ${formatRange(startIso, days)}`;
 }
 
 function currency(value) {
@@ -71,7 +83,8 @@ function currency(value) {
 }
 
 function nearestTwenty(value) {
-  return Math.max(20, Math.round(value / 20) * 20);
+  // Round to the nearest 20 mg; exact midpoints go to the lower dose.
+  return Math.max(20, Math.ceil(value / 20 - 0.5) * 20);
 }
 
 function duBoisBsa(heightCm, weightKg) {
@@ -96,13 +109,19 @@ function buildData() {
   const height = getHeightCm();
   const weight = getWeightKg();
   const bsa = duBoisBsa(height, weight);
-  const dose = nearestTwenty(bsa * 100);
+  const doseBasis = parseNumber(fd.get("doseBasis"));
+  const cycles = Math.max(1, Math.floor(parseNumber(fd.get("cycles")) || 1));
+  const timing = String(fd.get("timing"));
+  const regimen = regimens[timing];
+  const daysPerCycle = regimen.windows.reduce((total, window) => total + window[1], 0);
+  const assistanceCycles = Math.min(2, cycles);
+  const dose = nearestTwenty(bsa * doseBasis);
   const cap100Daily = Math.floor(dose / 100);
   const cap20Daily = Math.round((dose - cap100Daily * 100) / 20);
-  const treatmentDays12 = 12 * 14;
-  const treatmentDays2 = 2 * 14;
-  const caps100Total = cap100Daily * treatmentDays12;
-  const caps20Total = cap20Daily * treatmentDays12;
+  const treatmentDays = cycles * daysPerCycle;
+  const treatmentDays2 = assistanceCycles * daysPerCycle;
+  const caps100Total = cap100Daily * treatmentDays;
+  const caps20Total = cap20Daily * treatmentDays;
   const caps100TwoCycles = cap100Daily * treatmentDays2;
   const caps20TwoCycles = cap20Daily * treatmentDays2;
   const price100 = Number(fd.get("price100") || 0);
@@ -137,13 +156,14 @@ function buildData() {
     adjustmentCycle,
     adjustmentDate,
     hasAdjustment,
+    doseBasis, cycles, timing, regimen, assistanceCycles,
     dose,
     doseLine: `${dose} mg`,
     cap100Daily,
     cap20Daily,
     cap100Text: `${cap100Daily} cap${cap100Daily === 1 ? "" : "s"}`,
     cap20Text: `${cap20Daily} cap${cap20Daily === 1 ? "" : "s"}`,
-    treatmentDays12,
+    treatmentDays,
     caps100Total,
     caps20Total,
     caps100TwoCycles,
@@ -159,14 +179,18 @@ function buildData() {
 }
 
 function updatePreview() {
+  syncAdjustmentCycles();
+  syncPresetHighlight();
   const data = buildData();
+  $("#metric-regimen").textContent = data.regimen.label;
+  $("#dose-basis").textContent = `${data.doseBasis} mg/m²`;
   const bsaField = document.querySelector('[name="bsa"]');
   if (bsaField) bsaField.value = data.bsa ? data.bsa.toFixed(2) : "";
   const metricBsa = $("#metric-bsa");
   if (metricBsa) metricBsa.textContent = data.bsa ? `${data.bsa.toFixed(2)} m2` : "-";
   $("#previewDose").textContent = data.doseLine;
   $("#previewCaps").textContent = `${data.cap100Daily} x 100 mg + ${data.cap20Daily} x 20 mg`;
-  $("#daysTotal").textContent = data.treatmentDays12;
+  $("#daysTotal").textContent = data.treatmentDays;
   $("#caps100Total").textContent = data.caps100Total;
   $("#caps20Total").textContent = data.caps20Total;
   $("#costTotal").textContent = currency(data.totalCost);
@@ -178,12 +202,8 @@ function updatePreview() {
   }
   const scheduleTable = $("#schedule-table");
   if (scheduleTable) {
-    scheduleTable.innerHTML = scheduleRows(12, data)
-      .map((dateText, index) => {
-        const cycle = Math.floor(index / 2) + 1;
-        const intake = index % 2 === 0 ? "Day 1-7" : "Day 15-21";
-        return `<tr><td>Cycle ${cycle}<br>${intake}</td><td>${dateText}</td></tr>`;
-      })
+    scheduleTable.innerHTML = scheduleEntries(data.cycles, data)
+      .map((entry) => `<tr><td>Cycle ${entry.cycle}<br>${entry.days}</td><td>${entry.text}</td></tr>`)
       .join("");
   }
 }
@@ -298,30 +318,16 @@ function xmlText(block) {
 
 function findBlocks(xml, tagName) {
   const blocks = [];
-  const openPattern = new RegExp(`<w:${tagName}(?=[\\s>])`, "g");
-  const closeTag = `</w:${tagName}>`;
-  let searchFrom = 0;
-  while (searchFrom < xml.length) {
-    openPattern.lastIndex = searchFrom;
-    const firstOpen = openPattern.exec(xml);
-    if (!firstOpen) break;
-    let depth = 1;
-    let cursor = openPattern.lastIndex;
-    while (depth > 0) {
-      openPattern.lastIndex = cursor;
-      const nextOpen = openPattern.exec(xml);
-      const nextClose = xml.indexOf(closeTag, cursor);
-      if (nextClose === -1) break;
-      if (nextOpen && nextOpen.index < nextClose) {
-        depth += 1;
-        cursor = openPattern.lastIndex;
-      } else {
-        depth -= 1;
-        cursor = nextClose + closeTag.length;
-      }
-    }
-    blocks.push({ start: firstOpen.index, end: cursor, xml: xml.slice(firstOpen.index, cursor) });
-    searchFrom = cursor;
+  const pattern = new RegExp(`<(/?)w:${tagName}(?=[\\s/>])[^>]*>`, "g");
+  let depth = 0, start = 0, match;
+  while ((match = pattern.exec(xml))) {
+    const closing = match[1] === "/";
+    const selfClosing = match[0].endsWith("/>");
+    if (!closing) {
+      if (depth === 0) start = match.index;
+      if (!selfClosing) depth++;
+    } else depth--;
+    if (depth === 0) blocks.push({ start, end: pattern.lastIndex, xml: xml.slice(start, pattern.lastIndex) });
   }
   return blocks;
 }
@@ -391,25 +397,75 @@ function getCycleStartDate(cycle, data) {
   return addDays(data.startDate, (cycle - 1) * 28);
 }
 
-function scheduleRows(cycles, data, startCycle = 1, includeInstruction = true) {
+function scheduleEntries(cycles, data, startCycle = 1, includeInstruction = true) {
   const values = [];
   for (let cycle = startCycle; cycle < startCycle + cycles; cycle += 1) {
-    const cycleStart = getCycleStartDate(cycle, data);
-    const firstWindow = formatRange(cycleStart, 7);
-    const secondWindow = formatRange(addDays(cycleStart, 14), 7);
-    values.push(includeInstruction ? `Take TMZ for 7 days: ${firstWindow}` : firstWindow);
-    values.push(includeInstruction ? `Take TMZ for 7 days: ${secondWindow}` : secondWindow);
+    for (const [offset, duration] of data.regimen.windows) {
+      const range = formatRange(addDays(getCycleStartDate(cycle, data), offset), duration);
+      values.push({ cycle, duration, days: `Day ${offset + 1}-${offset + duration}`,
+        text: includeInstruction ? `Take TMZ for ${duration} days: ${range}` : range });
+    }
   }
   return values;
 }
 
-function fillScheduleTable(table, cycles, data, startCycle = 1, includeInstruction = false) {
-  const values = scheduleRows(cycles, data, startCycle, includeInstruction);
-  rows(table).slice(1).forEach((row, index) => {
-    const cells = tableCells(row);
-    if (cells[3]) setCellText(cells[3], values[index] || "");
+function scheduleRows(cycles, data, startCycle = 1, includeInstruction = true) {
+  return scheduleEntries(cycles, data, startCycle, includeInstruction).map(entry => entry.text);
+}
+
+function scheduleTableXml(tableXml, cycles, data, startCycle = 1) {
+  const templateRows = findBlocks(tableXml, "tr");
+  const prototype = templateRows[1].xml
+    .replace(/<w:vMerge\b[^>]*(?:\/>|>[\s\S]*?<\/w:vMerge>)/g, "")
+    .replace(/<w:trHeight\b[^>]*\/>/g, "");
+  const generated = scheduleEntries(cycles, data, startCycle, false).map(entry => {
+    let row = prototype;
+    [String(entry.cycle), "Temozolomide", entry.days, entry.text]
+      .forEach((value, index) => {
+        const cell = findBlocks(row, "tc")[index];
+        row = replaceBlock(row, cell, setTextInXmlBlock(cell.xml, value));
+      });
+    return row;
+  }).join("");
+  return tableXml.slice(0, templateRows[1].start) + generated + tableXml.slice(templateRows.at(-1).end);
+}
+
+function replaceParagraphsXml(xml, matcher, replacement) {
+  for (const paragraph of findBlocks(xml, "p").reverse()) {
+    const text = xmlText(paragraph.xml);
+    if (matcher(text)) xml = replaceBlock(xml, paragraph, setTextInXmlBlock(paragraph.xml, replacement(text)));
+  }
+  return xml;
+}
+
+function syncAdjustmentCycles() {
+  const count = Math.max(1, Math.floor(parseNumber(form.elements.cycles.value) || 1));
+  const select = form.elements.adjustmentCycle;
+  if (select.options.length === count + 1) return;
+  const previous = Number(select.value);
+  select.replaceChildren(new Option("None", ""));
+  for (let cycle = 1; cycle <= count; cycle++) select.add(new Option(`Cycle ${cycle}`, String(cycle)));
+  select.value = previous && previous <= count ? String(previous) : "";
+  if (previous > count) form.elements.adjustmentDate.value = "";
+}
+
+function syncPresetHighlight() {
+  const preset = presets[selectedProtocol];
+  if (preset && Object.entries(preset).some(([name, value]) => String(form.elements[name].value) !== String(value))) selectedProtocol = null;
+  document.querySelectorAll("[data-protocol]").forEach(button => {
+    const active = button.dataset.protocol === selectedProtocol;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
   });
 }
+
+document.querySelectorAll("[data-protocol]").forEach(button => {
+  button.addEventListener("click", () => {
+    selectedProtocol = button.dataset.protocol;
+    Object.entries(presets[selectedProtocol]).forEach(([name, value]) => { form.elements[name].value = value; });
+    updatePreview();
+  });
+});
 
 function base64ToUint8Array(base64) {
   const binary = atob(base64);
@@ -450,31 +506,37 @@ async function saveZip(zip, filename) {
 
 async function generateProtocol(data) {
   const zip = await loadDocx(templates.protocol);
-  const doc = parseDocument(await zip.file("word/document.xml").async("text"));
-  const tables = Array.from(doc.getElementsByTagNameNS(W_NS, "tbl"));
-  const headerRows = rows(tables[0]);
-  setCellText(tableCells(headerRows[0])[0], `NAME: ${data.patientName}`);
-  setCellText(tableCells(headerRows[0])[1], `DATE: ${formatDate(data.letterDate)}`);
-  setCellText(tableCells(headerRows[1])[0], `ADDRESS: ${data.address}`);
-  setCellText(tableCells(headerRows[1])[1], `AGE/SEX: ${data.ageSex}`);
-  setCellText(tableCells(headerRows[2])[0], `PWI: ${data.diagnosis}`);
-  setCellText(
-    tableCells(headerRows[2])[1],
-    `Weight: ${data.weight} kg Height: ${data.height} cm BSA: ${data.bsa.toFixed(2)} m2`
-  );
-  fillScheduleTable(tables[1], 8, data, 1);
-  fillScheduleTable(tables[2], 4, data, 9);
-
-  const drugRows = rows(tables[3]);
-  const doseCells = tableCells(drugRows[2]);
-  setCellText(doseCells[2], data.doseLine);
-  setCellText(doseCells[3], String(data.treatmentDays12));
-  setCellLines(doseCells[5], [String(data.caps100Total), String(data.caps20Total)]);
-  setCellLines(doseCells[6], [`${currency(data.price100)} for ${data.pack100} caps`, `${currency(data.price20)} for ${data.pack20} caps`]);
-  setCellLines(doseCells[7], [currency(data.cost100), currency(data.cost20)]);
-  setCellText(tableCells(drugRows[3]).at(-1), currency(data.totalCost));
-
-  zip.file("word/document.xml", serializeDocument(doc));
+  let xml = await zip.file("word/document.xml").async("text");
+  const tables = findBlocks(xml, "tbl");
+  let header = tables[0].xml;
+  [[0, 0, `NAME: ${data.patientName}`], [0, 1, `DATE: ${formatDate(data.letterDate)}`],
+    [1, 0, `ADDRESS: ${data.address}`], [1, 1, `AGE/SEX: ${data.ageSex}`],
+    [2, 0, `PWI: ${data.diagnosis}`],
+    [2, 1, `Weight: ${data.weight} kg Height: ${data.height} cm BSA: ${data.bsa.toFixed(2)} m2`]]
+    .forEach(([row, cell, value]) => { header = setTableCellTextXml(header, row, cell, value); });
+  let drugs = tables[3].xml;
+  [[2, 1, `${data.doseBasis} mg/m2`], [2, 2, data.doseLine], [2, 3, data.treatmentDays],
+    [2, 5, `${data.caps100Total} x 100 mg; ${data.caps20Total} x 20 mg`],
+    [2, 6, `${currency(data.price100)} for ${data.pack100} caps; ${currency(data.price20)} for ${data.pack20} caps`],
+    [2, 7, `${currency(data.cost100)}; ${currency(data.cost20)}`],
+    [3, 0, `TOTAL COST FOR ${data.cycles} CYCLES`], [3, 1, currency(data.totalCost)]]
+    .forEach(([row, cell, value]) => { drugs = setTableCellTextXml(drugs, row, cell, value); });
+  xml = replaceBlock(xml, tables[3], drugs);
+  xml = replaceBlock(xml, tables[2], "");
+  xml = replaceBlock(xml, tables[1], scheduleTableXml(tables[1].xml, data.cycles, data));
+  xml = replaceBlock(xml, tables[0], header);
+  xml = replaceParagraphsXml(xml, text => text.trim() === "METRONOMIC TEMOZOLOMIDE", () => "DOSE-DENSE/ METRONOMIC TEMOZOLOMIDE");
+  // Remove template spacer paragraphs outside tables so variable schedules flow naturally.
+  const tableRanges = findBlocks(xml, "tbl");
+  for (const paragraph of findBlocks(xml, "p").reverse()) {
+    if (tableRanges.some(table => paragraph.start >= table.start && paragraph.end <= table.end)) continue;
+    if (!xmlText(paragraph.xml).trim() && !/<w:(?:drawing|pict|sectPr|br)\b/.test(paragraph.xml)) {
+      xml = replaceBlock(xml, paragraph, "");
+    }
+  }
+  xml = xml.replace(/<w:tr(?=[\s>])([^>]*)>(?!<w:trPr>)/g, '<w:tr$1><w:trPr><w:cantSplit/></w:trPr>')
+    .replace(/<w:trPr>/g, "<w:trPr><w:cantSplit/>");
+  zip.file("word/document.xml", xml);
   return zip;
 }
 
@@ -497,17 +559,13 @@ async function generateEndorsement(data) {
 
   let scheduleTable = findTableBlockXml(xml, (text, tableRows) => text.includes("Schedule of") && tableRows.length >= 20);
   if (scheduleTable) {
-    let tableXml = scheduleTable.xml;
-    const values = scheduleRows(12, data, 1, false);
-    values.forEach((value, index) => {
-      tableXml = setTableCellTextXml(tableXml, index + 1, 3, value);
-    });
-    xml = replaceBlock(xml, scheduleTable, tableXml);
+    xml = replaceBlock(xml, scheduleTable, scheduleTableXml(scheduleTable.xml, data.cycles, data));
   }
 
   let drugTable = findTableBlockXml(xml, (text) => text.includes("Patient’s Dose"));
   if (drugTable) {
     let tableXml = setTableCellTextXml(drugTable.xml, 1, 3, data.doseLine);
+    tableXml = setTableCellTextXml(tableXml, 1, 1, `${data.doseBasis} mg/m2`);
     xml = replaceBlock(xml, drugTable, tableXml);
   }
 
@@ -517,39 +575,37 @@ async function generateEndorsement(data) {
       protocolTable.xml,
       1,
       1,
-      `Administer temozolomide ${data.doseLine} (100 mg/cap x ${data.cap100Text} and 20 mg/cap x ${data.cap20Text}) once daily for 7 days on Day 1-7 and Day 15-21 of each 28-day cycle, with 1 glass of water. Fast 4 hours before and 2 hours after intake.`
+      `Administer temozolomide ${data.doseLine} (100 mg/cap x ${data.cap100Text} and 20 mg/cap x ${data.cap20Text}) once daily on ${data.regimen.days} of each 28-day cycle for ${data.cycles} cycles, with 1 glass of water. Fast 4 hours before and 2 hours after intake.`
     );
     xml = replaceBlock(xml, protocolTable, tableXml);
   }
 
+  const plan = findBlocks(xml, "p").find(p => xmlText(p.xml).startsWith("General plan:"));
+  if (plan) xml = replaceBlock(xml, plan, setTextInXmlBlock(plan.xml,
+    `General plan: For Dose-Dense/ Metronomic Temozolomide (${data.doseBasis} mg/m2), ${data.regimen.label}; take TMZ on ${data.regimen.days} of each 28-day cycle for ${data.cycles} cycles or until disease progression.`));
   xml = forceBlackFontXml(xml);
+  xml = xml.replace(/<w:tr(?=[\s>])([^>]*)>(?!<w:trPr>)/g, '<w:tr$1><w:trPr><w:cantSplit/></w:trPr>')
+    .replace(/<w:trPr>/g, "<w:trPr><w:cantSplit/>");
   zip.file("word/document.xml", xml);
   return zip;
 }
 
 async function generateLetters(data) {
   const zip = await loadDocx(templates.letters);
-  const doc = parseDocument(await zip.file("word/document.xml").async("text"));
-  const nameAgeSex = `${data.patientName}, ${data.age}/${data.sex}`;
-
-  replaceParagraphs(doc, (text) => text.trim() === "[Date today]", () => formatDate(data.letterDate));
-  replaceParagraphs(
-    doc,
-    (text) => text.includes("Respectfully endorsing my patient"),
-    () => `Respectfully endorsing my patient ${nameAgeSex}, residing at ${data.address}, currently being managed as a case of ${data.diagnosis}. They will undergo Metronomic Temozolomide for 12 cycles.`
-  );
-  replaceParagraphs(
-    doc,
-    (text) => text.includes("Temozolomide 20 mg/cap"),
-    () => `Temozolomide 20 mg/cap - # ${data.caps20TwoCycles} (good for 2 cycles)`
-  );
-  replaceParagraphs(
-    doc,
-    (text) => text.includes("Temozolomide 100 mg/cap"),
-    () => `Temozolomide 100 mg/cap - # ${data.caps100TwoCycles} (good for 2 cycles)`
-  );
-
-  zip.file("word/document.xml", serializeDocument(doc));
+  let xml = await zip.file("word/document.xml").async("text");
+  const assistance = `${data.assistanceCycles} cycle${data.assistanceCycles === 1 ? "" : "s"}`;
+  const replacements = [
+    [text => text.trim() === "[Date today]", () => formatDate(data.letterDate)],
+    [text => text.includes("Respectfully endorsing my patient"),
+      () => `Respectfully endorsing my patient ${data.patientName}, ${data.age}/${data.sex}, residing at ${data.address}, currently being managed as a case of ${data.diagnosis}. They will undergo Dose-Dense/ Metronomic Temozolomide at ${data.doseBasis} mg/m2 (${data.doseLine} per treatment day), ${data.regimen.label}, for ${data.cycles} cycles of 28 days.`],
+    [text => text.includes("for their 2 cycles of chemotherapy"), text => text.replace("2 cycles", assistance)],
+    [text => text.includes("Temozolomide 20 mg/cap"), () => `Temozolomide 20 mg/cap - # ${data.caps20TwoCycles} (good for ${assistance})`],
+    [text => text.includes("Temozolomide 100 mg/cap"), () => `Temozolomide 100 mg/cap - # ${data.caps100TwoCycles} (good for ${assistance})`],
+  ];
+  replacements.forEach(([matcher, replacement]) => { xml = replaceParagraphsXml(xml, matcher, replacement); });
+  xml = xml.replace(/<w:tr(?=[\s>])([^>]*)>(?!<w:trPr>)/g, '<w:tr$1><w:trPr><w:cantSplit/></w:trPr>')
+    .replace(/<w:trPr>/g, "<w:trPr><w:cantSplit/>");
+  zip.file("word/document.xml", xml);
   return zip;
 }
 

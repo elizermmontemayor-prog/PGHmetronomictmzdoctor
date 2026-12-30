@@ -3,23 +3,27 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Metronomic TMZ Document Generator</title>
+    <title>Dose-Dense/ Metronomic Temozolomide</title>
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
     <div class="shell">
       <section class="hero">
         <div class="hero-band">Neuro-Oncology Form Builder</div>
-        <h1>Metronomic TMZ Generator</h1>
-        <div class="note">
-          Required inputs: name, address, diagnosis, age, sex, weight, height,
-          and cycle start date. Diagnosis is used as PWI in the protocol.
-        </div>
+        <h1>Dose-Dense/ Metronomic Temozolomide</h1>
       </section>
 
       <div class="layout">
         <section class="panel">
           <form id="tmzForm">
+            <fieldset class="protocol-presets">
+              <legend>Protocol templates</legend>
+              <div class="preset-buttons">
+                <button type="button" data-protocol="ucsf" aria-pressed="false">UCSF protocol</button>
+                <button type="button" data-protocol="rtog" aria-pressed="false">RTOG 0625</button>
+                <button type="button" data-protocol="rescue" aria-pressed="false">RESCUE Trial</button>
+              </div>
+            </fieldset>
             <div class="grid">
               <label>
                 Name
@@ -107,6 +111,21 @@
               </label>
             </div>
 
+            <div class="grid three regimen-controls">
+              <label>Temozolomide dose (mg/m²)
+                <input name="doseBasis" type="number" min="0.01" step="0.01" value="100" required />
+              </label>
+              <label>Temozolomide timing
+                <select name="timing" required>
+                  <option value="7on7off">7 days on / 7 days off</option>
+                  <option value="21on7off">21 days on / 7 days off</option>
+                  <option value="daily">Daily</option>
+                </select>
+              </label>
+              <label>Number of cycles
+                <input name="cycles" type="number" min="1" step="1" value="12" required />
+              </label>
+            </div>
             <div class="stack">
               <label>Weight</label>
               <div class="unit-toggle" id="weight-toggle">
@@ -176,10 +195,6 @@
             </div>
 
             <div class="status" id="status" role="status"></div>
-            <div class="note">
-              The app exports from bundled Word templates, so the table
-              structure, merged cells, and signatures stay in Word format.
-            </div>
           </form>
         </section>
 
@@ -200,7 +215,7 @@
             </div>
             <div class="metric">
               Regimen
-              <strong>7 on / 7 off</strong>
+              <strong id="metric-regimen">7 days on / 7 days off</strong>
             </div>
             <div class="metric">
               Total Price
@@ -224,7 +239,7 @@
               </thead>
               <tbody id="dose-table">
                 <tr>
-                  <td>100 mg/m2</td>
+                  <td id="dose-basis">100 mg/m²</td>
                   <td id="daysTotal">168</td>
                   <td id="caps100Total">168</td>
                   <td id="caps20Total">336</td>
@@ -249,12 +264,6 @@
             Capsules Per Treatment Day
             <strong id="previewCaps">1 x 100 mg + 2 x 20 mg</strong>
           </div>
-
-          <div class="note">
-            TMZ is calculated at 100 mg/m2 using Du Bois BSA, rounded to a dose
-            compatible with 100 mg and 20 mg capsules. Each 28-day cycle has TMZ
-            intake on Day 1-7 and Day 15-21.
-          </div>
         </aside>
       </div>
     </div>
@@ -262,6 +271,6 @@
     <input name="bsa" type="hidden" value="1.49" />
     <script src="vendor/jszip.min.js"></script>
     <script src="template-data.js"></script>
-    <script src="app-endorsement-schedule-black.js"></script>
+    <script src="app.js"></script>
   </body>
 </html>
